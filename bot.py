@@ -5,7 +5,7 @@ from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKe
 from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
 
 # Bu yerga BotFather bergan tokenni yozasiz
-TOKEN = "BU_YERGA_TOKEN_NI_YOZING"
+TOKEN = "8952105098:AAErCvbyPUXp89Dhq__dRxhS4thw7tuDj7o"
 
 FOYDALANUVCHILAR_FAYLI = "foydalanuvchilar.json"
 
@@ -345,6 +345,11 @@ async def kontakt_qabul_qilindi(update: Update, context: ContextTypes.DEFAULT_TY
 # ===== Ro'yxatdan o'tish davomidagi oddiy xabarlarni qabul qilish =====
 async def royxatdan_otish_xabar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = update.effective_user.id
+
+    # Avval admin xabar yuborish holatini tekshiramiz
+    if user_id == ADMIN_ID and user_id in admin_xabar_holati:
+        await admin_xabar_yuborish(update, context)
+        return
 
     if user_id not in royxatdan_otish_holati:
         return  # Ro'yxatdan o'tish jarayonida emas, boshqa handler ishlaydi
@@ -737,6 +742,149 @@ async def oyin_javob_bosildi(update: Update, context: ContextTypes.DEFAULT_TYPE)
         del oyin_holati[user_id]
 
 
+# ===== ADMIN PANEL =====
+ADMIN_ID = 8546924734
+
+# Admin xabar yuborish holati
+admin_xabar_holati = {}
+
+
+async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+
+    if user_id != ADMIN_ID:
+        await update.message.reply_text("❌ Sizda bu buyruqdan foydalanish huquqi yo'q.")
+        return
+
+    malumotlar = foydalanuvchilarni_yukla()
+    jami = len(malumotlar)
+
+    tugmalar = [
+        [InlineKeyboardButton("👥 Foydalanuvchilar ro'yxati", callback_data="admin_royxat")],
+        [InlineKeyboardButton("📊 Statistika", callback_data="admin_statistika")],
+        [InlineKeyboardButton("📢 Barcha foydalanuvchilarga xabar", callback_data="admin_xabar")],
+    ]
+    keyboard = InlineKeyboardMarkup(tugmalar)
+
+    await update.message.reply_text(
+        f"🛠 Admin panel\n\n"
+        f"Jami ro'yxatdan o'tganlar: {jami} ta",
+        reply_markup=keyboard
+    )
+
+
+async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    user_id = query.from_user.id
+
+    if user_id != ADMIN_ID:
+        await query.message.reply_text("❌ Ruxsat yo'q.")
+        return
+
+    malumotlar = foydalanuvchilarni_yukla()
+
+    if query.data == "admin_royxat":
+        if not malumotlar:
+            await query.message.reply_text("Hozircha hech kim ro'yxatdan o'tmagan.")
+            return
+
+        matn = "👥 Foydalanuvchilar ro'yxati:\n\n"
+        for i, (uid, info) in enumerate(malumotlar.items(), 1):
+            ism = info.get("ism", "—")
+            yosh = info.get("yosh", "—")
+            daraja = info.get("daraja", "—")
+            telefon = info.get("telefon", "—")
+            xp = info.get("xp", 0)
+            level = xp // 100 + 1
+            matn += (
+                f"{i}. {ism}\n"
+                f"   📱 {telefon} | 🎂 {yosh} yosh\n"
+                f"   📊 {daraja} | ⭐ Level {level} ({xp} XP)\n\n"
+            )
+
+        if len(matn) > 4096:
+            for x in range(0, len(matn), 4096):
+                await query.message.reply_text(matn[x:x+4096])
+        else:
+            await query.message.reply_text(matn)
+
+    elif query.data == "admin_statistika":
+        jami = len(malumotlar)
+        darajalar = {"A1": 0, "A2": 0, "B1": 0, "B2": 0, "C1": 0}
+        jami_xp = 0
+
+        for info in malumotlar.values():
+            daraja = info.get("daraja", "")
+            if daraja in darajalar:
+                darajalar[daraja] += 1
+            jami_xp += info.get("xp", 0)
+
+        ort_xp = jami_xp // jami if jami > 0 else 0
+
+        matn = (
+            f"📊 Bot statistikasi\n\n"
+            f"👥 Jami foydalanuvchilar: {jami} ta\n"
+            f"⭐ O'rtacha XP: {ort_xp}\n\n"
+            f"📚 Darajalar bo'yicha:\n"
+            f"  A1: {darajalar['A1']} ta\n"
+            f"  A2: {darajalar['A2']} ta\n"
+            f"  B1: {darajalar['B1']} ta\n"
+            f"  B2: {darajalar['B2']} ta\n"
+            f"  C1: {darajalar['C1']} ta\n"
+        )
+        await query.message.reply_text(matn)
+
+    elif query.data == "admin_xabar":
+        admin_xabar_holati[user_id] = True
+        await query.message.reply_text(
+            "📢 Barcha foydalanuvchilarga yuboriladigan xabarni yozing:\n\n"
+            "(Bekor qilish uchun /admin yozing)"
+        )
+
+
+async def admin_xabar_yuborish(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin xabarini barcha foydalanuvchilarga yuborish"""
+    user_id = update.effective_user.id
+
+    if user_id != ADMIN_ID or user_id not in admin_xabar_holati:
+        return False
+
+    del admin_xabar_holati[user_id]
+
+    xabar_matni = update.message.text
+    malumotlar = foydalanuvchilarni_yukla()
+
+    if not malumotlar:
+        await update.message.reply_text("Hozircha hech kim ro'yxatdan o'tmagan.")
+        return True
+
+    await update.message.reply_text(
+        f"⏳ Xabar yuborilmoqda... ({len(malumotlar)} ta foydalanuvchi)"
+    )
+
+    yuborildi = 0
+    yuborilmadi = 0
+
+    for uid in malumotlar.keys():
+        try:
+            await context.bot.send_message(
+                chat_id=int(uid),
+                text=f"📢 My School xabari:\n\n{xabar_matni}"
+            )
+            yuborildi += 1
+        except Exception:
+            yuborilmadi += 1
+
+    await update.message.reply_text(
+        f"✅ Xabar yuborish tugadi!\n\n"
+        f"✓ Muvaffaqiyatli: {yuborildi} ta\n"
+        f"✗ Yuborilmadi: {yuborilmadi} ta\n\n"
+        f"(Yuborilmaganlar botni bloklagan bo'lishi mumkin)"
+    )
+    return True
+
+
 # ===== Botni ishga tushirish =====
 app = ApplicationBuilder().token(TOKEN).build()
 app.add_handler(CommandHandler("start", start))
@@ -744,6 +892,8 @@ app.add_handler(CommandHandler("help", help_command))
 app.add_handler(CommandHandler("test", test_boshlash))
 app.add_handler(CommandHandler("oyin", oyin_boshlash))
 app.add_handler(CommandHandler("profil", profil))
+app.add_handler(CommandHandler("admin", admin_panel))
+app.add_handler(CallbackQueryHandler(admin_callback, pattern="^admin_"))
 app.add_handler(CallbackQueryHandler(callback_yonaltirish))
 app.add_handler(MessageHandler(filters.CONTACT, kontakt_qabul_qilindi))
 app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, royxatdan_otish_xabar))
